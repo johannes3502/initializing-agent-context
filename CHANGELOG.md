@@ -18,12 +18,13 @@ All notable changes to this project are documented here. The format follows
 - Checker config options `check_evidence`, `check_commands`,
   `required_sections_by_path`, and `auto_exclude_worktrees`.
 - Smoke results schema `agent-context-smoke/v1`, fence shell tracking
-  (`bash`/`powershell`/`cmd`), and explicit `--run-info` / `--allow-dangerous`
-  gates.
+  (`bash`/`powershell`/`cmd`), explicit `--run-info` / `--allow-dangerous`
+  gates, and an `--allow-unknown` gate for unclassified commands.
 - Lite path in `SKILL.md`; precedence rule "Code wins" and `Open questions`
   section in templates; stale-instruction anti-pattern.
-- 16 new tests, including security regressions for CWD escape, `--help` script
-  classification, and `.env` reads.
+- New tests, including security regressions for CWD escape, `--help` script
+  classification, `.env` reads, and explicit opt-ins for dangerous/unknown
+  categories.
 
 ### Changed
 

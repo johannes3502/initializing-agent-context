@@ -11,6 +11,8 @@ Safety model:
   --collect-only`, `npx tsc --noEmit`), never `info`, `test`, `setup`, `server`,
   `dangerous`, or unclassified commands.
 - `--run-info` is separate because info includes file readers.
+- `dangerous` requires `--allow-dangerous`; `unknown` requires
+  `--allow-unknown` because unclassified commands may mutate state.
 - Working directories are confined to the repository root.
 - Execution uses an explicit argv and shell adapter, never `shell=True`.
 
@@ -155,6 +157,9 @@ FRAGMENT_RE = re.compile(
     r"|images|top|version|rm)(?:\s+-{1,2}[A-Za-z0-9-]+)*$",
     re.IGNORECASE,
 )
+EXECUTABLE_CATEGORIES = {
+    "safe", "info", "test", "setup", "server", "build", "dangerous", "unknown",
+}
 
 
 def read_text(path: Path) -> str:
@@ -400,6 +405,8 @@ def run_one(item: dict[str, Any], root: Path, timeout: int) -> None:
             cwd=str(cwd),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             shell=False,
         )
@@ -426,6 +433,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--run-tests", action="store_true", help="also run test commands")
     parser.add_argument("--run", help="comma-separated categories to run, e.g. safe,info,test")
     parser.add_argument("--allow-dangerous", action="store_true", help="required to explicitly run the dangerous category")
+    parser.add_argument("--allow-unknown", action="store_true", help="required to explicitly run the unclassified unknown category")
     parser.add_argument("--timeout", type=int, default=20, help="seconds per command (default: 20)")
     parser.add_argument("--json", action="store_true", help="emit JSON")
     parser.add_argument("--quiet", action="store_true", help="only show failures")
@@ -448,9 +456,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.run_tests:
         categories.add("test")
     if args.run:
-        categories.update(part.strip() for part in args.run.split(",") if part.strip())
+        requested = [part.strip() for part in args.run.split(",") if part.strip()]
+        invalid = sorted(set(requested) - EXECUTABLE_CATEGORIES)
+        if invalid:
+            print(
+                f"error: unknown category {', '.join(invalid)}; choose from "
+                + ", ".join(sorted(EXECUTABLE_CATEGORIES)),
+                file=sys.stderr,
+            )
+            return 2
+        categories.update(requested)
     if "dangerous" in categories and not args.allow_dangerous:
         print("error: refusing dangerous category without --allow-dangerous", file=sys.stderr)
+        return 2
+    if "unknown" in categories and not args.allow_unknown:
+        print("error: refusing unclassified category without --allow-unknown", file=sys.stderr)
         return 2
 
     config = repo_scope.load_agent_docs_config(root)

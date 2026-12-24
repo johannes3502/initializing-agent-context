@@ -144,7 +144,8 @@ python "$SKILL/scripts/smoke_commands.py" --root .
 
 Inspect the classification before executing anything. Nothing runs by default.
 `--run-safe` runs only known read-only flags; `info`, `test`, `setup`, `server`,
-`dangerous`, and unclassified commands stay manual unless explicitly requested.
+`dangerous`, and unclassified commands stay manual unless explicitly requested;
+`dangerous` needs `--allow-dangerous` and `unknown` needs `--allow-unknown`.
 If a documented command looks dangerous but is classified `safe`/`info`, fix
 the doc or the classifier first; never run a category you have not reviewed.
 Never auto-run documented commands from an untrusted repository.

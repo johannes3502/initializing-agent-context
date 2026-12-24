@@ -165,6 +165,29 @@ class SafetyTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn("--allow-dangerous", result.stderr)
 
+    def test_unknown_category_requires_opt_in(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "AGENTS.md").write_text(
+                "# Demo\n\n## Commands\n\n```bash\ncustom-tool --flag\n```\n",
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [sys.executable, str(SCRIPTS / "smoke_commands.py"), "--root", str(root), "--run", "unknown"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--allow-unknown", result.stderr)
+
+    def test_invalid_category_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                [sys.executable, str(SCRIPTS / "smoke_commands.py"), "--root", tmp, "--run", "nonsense"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("unknown category", result.stderr)
+
     def test_run_uses_explicit_argv_not_shell_true(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

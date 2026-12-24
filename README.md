@@ -94,7 +94,7 @@ unverified commands.
   read-only flags (for example `pytest --collect-only`), never `info`, `test`,
   `setup`, `server`, `dangerous`, or unclassified commands. Use `--run-info`,
   `--run-tests`, or `--run <categories>` explicitly; `dangerous` also requires
-  `--allow-dangerous`.
+  `--allow-dangerous`, and unclassified commands require `--allow-unknown`.
 - Working directories are confined to the repository root; execution uses an
   explicit argv and shell adapter, never `shell=True`.
 - Review the classification before running a category, especially in untrusted

@@ -21,7 +21,8 @@ coordinated disclosure timeline.
 - `smoke_commands.py` extracts documented commands and executes nothing by
   default. `--run-safe` runs only known read-only flags; `info`, `test`,
   `setup`, `server`, `dangerous`, and unclassified commands stay manual unless
-  explicitly requested. `dangerous` additionally requires `--allow-dangerous`.
+  explicitly requested. `dangerous` additionally requires `--allow-dangerous`;
+  unclassified `unknown` commands require `--allow-unknown`.
 - Working directories are confined to the repository root. Execution uses an
   explicit argv/shell adapter, never `shell=True`.
 - Classification is a safety aid, not a sandbox. A reviewed category can still
