@@ -1,0 +1,308 @@
+{
+  "schema": "skill-research-sources/v1",
+  "retrieved": "2026-12-22",
+  "method": "arXiv API metadata and abstracts; versions checked per entry; not a full-text replication",
+  "subject": {
+    "title": "initializing-agent-context",
+    "repository": "https://github.com/johannes3502/initializing-agent-context",
+    "commit": "733a1b4",
+    "version": "1.1.1",
+    "license": "MIT"
+  },
+  "sources": [
+    {
+      "id": "arXiv:2602.12670",
+      "title": "SkillsBench: Benchmarking How Well Agent Skills Work Across Diverse Tasks",
+      "authors": ["Xiangyi Li", "et al."],
+      "url": "https://arxiv.org/abs/2602.12670",
+      "versions_checked": ["v1 (2026-02-13)", "v4 (2026-06-14)"],
+      "type": "benchmark preprint",
+      "key_findings": [
+        "v1: 86 tasks, 11 domains, 7 agent-model configurations, 7,308 trajectories; curated skills +16.2 percentage points; Software Engineering +4.5 pp; Healthcare +51.9 pp; 16 of 84 tasks show negative deltas; self-generated skills no average benefit.",
+        "v4: 87 tasks, 8 domains, 18 model-harness configurations; pass rate 33.9% to 50.5% (+16.6 pp, 25.5% normalized gain).",
+        "Focused skills with at most three modules outperform larger or exhaustive bundles; smaller models with skills can match larger models without skills."
+      ],
+      "caveats": [
+        "Benchmark-specific and heterogeneous across domains.",
+        "v1 and v4 figures must not be mixed.",
+        "Task-skill benchmark; transfer to repository setup skills is not direct."
+      ],
+      "benchmark_use": "Paired evaluation design, focused-skill hypothesis, baseline for effect sizes."
+    },
+    {
+      "id": "arXiv:2611.33943",
+      "title": "What Does Skill Lift Actually Measure? A Source-Code-Level Audit and Noise-Aware Reanalysis of SkillsBench",
+      "authors": ["Haozhe Zhang", "Zhen Long"],
+      "url": "https://arxiv.org/abs/2611.33943",
+      "versions_checked": ["v1 (2026-11-25)", "v2 (2026-11-28)"],
+      "type": "audit/reanalysis preprint",
+      "key_findings": [
+        "Reanalyzes 8,769 public trials across 1,531 paired (configuration, task) cells; two grader dependencies and one definition gap account for 17% of summed lift; adjusted mean lift 15.3 pp vs 17.6 pp.",
+        "Across 83 observable tasks gains are genuine: 30 tasks significantly positive at 10% FDR; no task shows significant loss.",
+        "Apparent-loss cells remain negative on held-out trials (-6.9 pp, 95% CI [-12.9, -0.7]); raw loss counts are unreliable because of zero baselines and few trials.",
+        "Baseline-conditioned gates do not significantly improve held-out trials."
+      ],
+      "caveats": [
+        "Reanalysis of a preprint; not a full independent replication.",
+        "Focus on SkillsBench measurement design."
+      ],
+      "benchmark_use": "Avoid uncritical use of raw negative-delta counts; preregister outcome analysis and account for baseline saturation."
+    },
+    {
+      "id": "arXiv:2603.15401",
+      "title": "SWE-Skills-Bench: Do Agent Skills Actually Help in Real-World Software Engineering?",
+      "authors": ["Tingxu Han", "et al."],
+      "url": "https://arxiv.org/abs/2603.15401",
+      "versions_checked": ["v1 (2026-03-16)", "v2 (2026-10-27)"],
+      "type": "benchmark preprint (v1 marked preliminary)",
+      "key_findings": [
+        "v1: 49 public SWE skills, about 565 task instances; 39 of 49 skills yield zero pass-rate improvement; average gain +1.2%; seven specialized skills helpful (up to +30%); three harmful (up to -10%) due to version-mismatched guidance; token overhead up to +451%.",
+        "v2: 98 skills, 3,920 paired evaluations; 92 of 98 skills have no statistically significant effect; mean pass ratio 76.6% to 76.9% (+0.3 pp); helpful gains up to +17.7 pp, harmful losses up to -17.0 pp.",
+        "Harmful skills anchor agents on templates or override explicit task instructions."
+      ],
+      "caveats": [
+        "High baseline pass ratio (76.6%) limits headroom.",
+        "Few tasks per skill; model- and repository-dependent.",
+        "v1 and v2 figures must not be mixed."
+      ],
+      "benchmark_use": "Most skills have no reliable effect; template anchoring is a key failure mode to test; use paired requirement-level deltas."
+    },
+    {
+      "id": "arXiv:2602.11988",
+      "title": "Evaluating AGENTS.md: Are Repository-Level Context Files Helpful for Coding Agents?",
+      "authors": ["Thibaud Gloaguen", "et al."],
+      "url": "https://arxiv.org/abs/2602.11988",
+      "versions_checked": ["v1 (2026-02-12)", "v3 (2026-09-29)"],
+      "type": "empirical preprint study",
+      "key_findings": [
+        "Repository context files do not generally improve task success rates while increasing inference cost by over 20% on average.",
+        "Holds across models, agents, and both LLM-generated and developer-committed context files.",
+        "Agents follow instructions well and explore more broadly, but are not reliably more successful.",
+        "Repository overviews are not helpful; unnecessary requirements make tasks harder; minimal requirements are recommended."
+      ],
+      "caveats": [
+        "SWE-bench plus a set of developer-committed files.",
+        "Generalization to other ecosystems and tasks is limited; does not exclude positive individual cases."
+      ],
+      "benchmark_use": "Primary evidence against generic documentation generation; supports minimal router/instructions; include cost metric."
+    },
+    {
+      "id": "arXiv:2608.23067",
+      "title": "Signal or Noise? A Benchmark Study of Agent Skills in Web Development",
+      "authors": ["Ziyue Yang", "Fan Ding"],
+      "url": "https://arxiv.org/abs/2608.23067",
+      "versions_checked": ["v1 (2026-08-24)"],
+      "type": "benchmark preprint",
+      "key_findings": [
+        "31 public WebDev skills, 50 Web-Bench projects, 1,000 ordered tasks, four models.",
+        "Target skill injection reduces mean Pass@2 by 1.3% to 4.2%, lowers task completion depth, and increases token cost by 72% to 394%; gains in only 17% to 36% of skill-project pairs.",
+        "Length-matched irrelevant controls reveal length-distracted and content-misled failure modes (1.1% to 1.4% Pass@2 loss).",
+        "Losses concentrate on easy early tasks; skill rankings transfer weakly across models; anti-pattern rules outperform example-heavy content."
+      ],
+      "caveats": [
+        "Web development specific; four models; 1,000-task set."
+      ],
+      "benchmark_use": "Injection is a hypothesis per skill-project-model triple; require length-matched controls, token-cost measurement, per-model analysis."
+    },
+    {
+      "id": "arXiv:2605.31408",
+      "title": "Skill Availability and Presentation Granularity in Large-Language-Model Agents: A Controlled SkillsBench Study",
+      "authors": ["Xiaonan Xu", "Wenjing Wu"],
+      "url": "https://arxiv.org/abs/2605.31408",
+      "versions_checked": ["v1 (2026-05-29)"],
+      "type": "controlled study",
+      "key_findings": [
+        "30-task domain-balanced subset, two reasoning-enabled model configurations, six skill conditions, five trials per cell.",
+        "Skill availability raises task-mean pass rate by +26.7 to +36.0 pp for GPT-5.5 and +18.0 to +26.0 pp for DeepSeek V4-Flash.",
+        "Low- vs high-abstraction guidance differs by +0.7 pp (GPT-5.5) and -6.7 pp (DeepSeek V4-Flash), both 95% bootstrap CIs crossing zero; one worked example adds +0.7/+1.3 pp."
+      ],
+      "caveats": [
+        "Small task subset; specific models; author-run bootstrap analysis."
+      ],
+      "benchmark_use": "Availability/relevance matters more than exact presentation; evaluate progressive disclosure but do not overfit granularity."
+    },
+    {
+      "id": "arXiv:2608.11888",
+      "title": "Agent Skills Can Be Harmful: An Empirical Study of Skill-Induced Failures in LLM Agents",
+      "authors": ["Gen Dong", "Yanjie Gao", "Liqun Li", "Tianyin Xu", "Yu Hua", "Fan Yang"],
+      "url": "https://arxiv.org/abs/2608.11888",
+      "versions_checked": ["v1 (2026-08-12)"],
+      "type": "empirical failure analysis",
+      "key_findings": [
+        "307 skill-induced failures across SkillsBench and SWE-Skills-Bench: 125 functional failures, 182 efficiency regressions.",
+        "Seemingly relevant skills often cause incorrect implementation or omission of required elements.",
+        "Excessive Procedure is the largest source: excessive verification (67 cases) and heavy implementation pipelines (30 cases)."
+      ],
+      "caveats": [
+        "Attribution framework on two benchmarks; not all failure modes covered."
+      ],
+      "benchmark_use": "Track verification cost and process overhead as first-class outcomes; avoid mandatory checklist bloat."
+    },
+    {
+      "id": "arXiv:2608.11095",
+      "title": "Why Does CLAUDE.md Keep Growing? Catastrophic Remembering in Agentic Coding",
+      "authors": ["Kushal Chakrabarti"],
+      "url": "https://arxiv.org/abs/2608.11095",
+      "versions_checked": ["v1 (2026-08-11)", "v2 (2026-11-20)"],
+      "type": "empirical study and mechanism",
+      "key_findings": [
+        "247,694 instruction lifetimes in 1,867 repositories: prompts grow nearly monotonically, +226% over lifetime and +4.7 net instructions per commit; deletion hazard decays geometrically with instruction age.",
+        "Prompt comments encoding latent reasoning remove 99.3% of excess size in verifiable worlds; in real-world prompts they yield smaller prompts and +17.7% instruction-following at small scale."
+      ],
+      "caveats": [
+        "Observational data plus synthetic verifiable worlds; limited real-world causality."
+      ],
+      "benchmark_use": "Measure context size growth and prune/ownership behavior; test comments/latent reasoning as a maintenance mechanism."
+    },
+    {
+      "id": "arXiv:2608.23550",
+      "title": "When \"Do Not\" Is Not Deny: Security Rules in CLAUDE.md vs Built-In Controls",
+      "authors": ["Ting Yan"],
+      "url": "https://arxiv.org/abs/2608.23550",
+      "versions_checked": ["v1 (2026-08-24)"],
+      "type": "empirical security study",
+      "key_findings": [
+        "481 public CLAUDE.md files; only about 4% to 16% of retrieved security rules have a matching built-in control (strictest standard 4.4%, 95% CI 2.6-6.7%).",
+        "Manual review found extraction captured 66.3% of eligible security rules.",
+        "CLAUDE.md is a write-only channel: a rule is written but not checked for enforceability."
+      ],
+      "caveats": [
+        "Focused on Claude Code and CLAUDE.md; LLM extraction plus human review."
+      ],
+      "benchmark_use": "Measure ratio of prose rules to enforceable controls; validate guardrails-over-prose."
+    },
+    {
+      "id": "arXiv:2606.09090",
+      "title": "Context Rot in AI-Assisted Software Development: Repurposing Documentation Consistency for AI Configuration Artifacts",
+      "authors": ["Christoph Treude", "Sebastian Baltes"],
+      "url": "https://arxiv.org/abs/2606.09090",
+      "versions_checked": ["v1 (2026-06-08)"],
+      "type": "vision/research roadmap with preliminary study",
+      "key_findings": [
+        "Defines context rot for AI configuration artifacts such as CLAUDE.md, AGENTS.md and .cursorrules as software evolves.",
+        "Applying an existing README/wiki consistency checker to 356 repositories identifies stale code element references in 23.0% of repositories."
+      ],
+      "caveats": [
+        "Preliminary sample; classical documentation consistency tool; roadmap rather than full evaluation."
+      ],
+      "benchmark_use": "Add stale-reference detection; measure stale claims over time and after code changes."
+    },
+    {
+      "id": "arXiv:2610.30571",
+      "title": "Stale Instruction Files Override the Code in Coding Agents: A One-Sentence Fix",
+      "authors": ["Xiaonan Xu", "Wenjing Wu"],
+      "url": "https://arxiv.org/abs/2610.30571",
+      "versions_checked": ["v1 (2026-10-22)"],
+      "type": "controlled empirical study",
+      "key_findings": [
+        "40 Python projects, 320 runs with Claude Code and Codex CLI; without a precedence sentence 90.1% of agent choices followed the stale instruction file over code.",
+        "Claude Code flagged the conflict in 79 of 80 runs and still followed the file; Codex CLI rewrote existing code in 20 of 80 runs and tests failed in 17.",
+        "A sentence giving existing code precedence raised code-following from 4.2% to 91.4% and test pass rate from 89.4% to 100%."
+      ],
+      "caveats": [
+        "Synthetic Python projects; two agents; one conflict type."
+      ],
+      "benchmark_use": "Template precedence rule; include stale-file conflict task in benchmark and check code-vs-doc conflict handling."
+    },
+    {
+      "id": "arXiv:2611.29916",
+      "title": "Does the Agent's Map Match the Territory? Architectural Claims in AI Agent Context Files and Their Fit with the Code",
+      "authors": ["Bachan Ghimire", "Daniela Damian"],
+      "url": "https://arxiv.org/abs/2611.29916",
+      "versions_checked": ["v1 (2026-11-23)"],
+      "type": "mining study",
+      "key_findings": [
+        "41,090 path claims and 184 dependency rules from 3,602 context files in 3,346 open-source projects.",
+        "About 5% of path claims not found; estimated 2.2% real errors (similar to READMEs 3.5%); 61% of claims made stale by code moves are fixed, mostly in the same commit.",
+        "33 of 184 dependency rules (18%) were broken on the day they were written; nearly all stayed broken. Context files are good maps but less reliable rulebooks."
+      ],
+      "caveats": [
+        "LLM plus human review; dependency-rule correctness is hard to verify completely."
+      ],
+      "benchmark_use": "Verify path claims and invariants; distinguish maps from rules; label inferred rules explicitly."
+    },
+    {
+      "id": "arXiv:2611.18582",
+      "title": "AI Cannot Review What Humans Catch: A First Look at the Reviews of Agent Instruction Files",
+      "authors": ["Wenhao Yang", "Runzhi He", "Minghui Zhou"],
+      "url": "https://arxiv.org/abs/2611.18582",
+      "versions_checked": ["v1 (per arXiv API 2026-07-31)"],
+      "type": "mining/review study",
+      "key_findings": [
+        "2,870 instruction-file pull requests across 2,246 repositories; over 70% receive no substantive review.",
+        "AI reviewers recover only 1.3% to 3.9% of concerns humans raise; they catch surface structure but miss factual errors, necessity, and staleness.",
+        "16-category taxonomy and benchmark of 1,962 human-checked concerns; three agents tested."
+      ],
+      "caveats": [
+        "Observational data; review quality hard to measure; three agents."
+      ],
+      "benchmark_use": "Checker is surface-only; add human review gate and measure review comments/concerns caught."
+    },
+    {
+      "id": "arXiv:2610.31715",
+      "title": "What Open-Source Projects Tell Their Coding Agents: A Census of AGENTS.md and CLAUDE.md",
+      "authors": ["Pawel Zarzycki"],
+      "url": "https://arxiv.org/abs/2610.31715",
+      "versions_checked": ["v1 (2026-10-22)", "v2 (2026-10-26)"],
+      "type": "census/mining study",
+      "key_findings": [
+        "22,854 popular active GitHub repositories in 13 languages; agent instructions in 26.3% of repositories and 59.6% of most-starred repositories.",
+        "341,852 statements analyzed; mix of project knowledge and code/build/workflow rules; 74.0% of directives give no reason.",
+        "One third of instruction sets have a generator-associated signature; four in five are edited after creation."
+      ],
+      "caveats": [
+        "Observational; model-assisted annotation with human review; limited causality."
+      ],
+      "benchmark_use": "Baseline context for generated-doc prevalence and quality; measure reason/evidence coverage and post-generation edits."
+    },
+    {
+      "id": "arXiv:2611.25534",
+      "title": "How Feedback-Free Self-Evolution Reshapes Agent Skills: A Systematic Study",
+      "authors": ["Litao Guo", "et al."],
+      "url": "https://arxiv.org/abs/2611.25534",
+      "versions_checked": ["v1 (2026-11-19)"],
+      "type": "systematic preprint study",
+      "key_findings": [
+        "Models rewriting expert skills round after round without task feedback lose value: every tested model performs worse, by 15 points on average on SkillsBench after thirty rounds.",
+        "Rewriting pulls skills toward the model prior and gives up knowledge outside it; an expert skill is valuable largely for what the model does not write on its own."
+      ],
+      "caveats": [
+        "Focus on feedback-free self-evolution; not every audit/repair loop is comparable."
+      ],
+      "benchmark_use": "Justifies idempotent audits and controlled edits; measure whether repeated skill execution erodes expert content."
+    },
+    {
+      "id": "arXiv:2509.14744",
+      "title": "On the Use of Agentic Coding Manifests: An Empirical Study of Claude Code",
+      "authors": ["Worawalan Chatlatanagulchai", "et al."],
+      "url": "https://arxiv.org/abs/2509.14744",
+      "versions_checked": ["v1 (2025-09-18)"],
+      "type": "empirical study (PROFES 2025)",
+      "key_findings": [
+        "253 Claude.md files from 242 repositories: shallow hierarchies with one main heading and several subsections.",
+        "Content dominated by operational commands, technical implementation notes, and high-level architecture."
+      ],
+      "caveats": [
+        "Descriptive; no outcome measurement; Claude Code specific."
+      ],
+      "benchmark_use": "Describe status quo baselines; compare generated docs to observed manifest structures."
+    },
+    {
+      "id": "arXiv:2610.38521",
+      "title": "Security Impact of Coding Agent's Memory Files",
+      "authors": ["Thiago Santos de Moura", "Selma Güler", "Yannic Noller"],
+      "url": "https://arxiv.org/abs/2610.38521",
+      "versions_checked": ["v1 (2026-10-28)"],
+      "type": "security study",
+      "key_findings": [
+        "Memory files are an attack surface: anyone who can change them can steer the agent without touching the user prompt.",
+        "12 CWE classes, two malicious variants, 36 SecRepoBench tasks; secure-completion rate changed by -8 to +6 percentage points with no consistent pattern across agents or variants.",
+        "Agents differ sharply in disclosing that the file shaped their code."
+      ],
+      "caveats": [
+        "Small sample; limited agent configurations; heterogeneous effects."
+      ],
+      "benchmark_use": "Add memory-file tampering and provenance checks; measure disclosure and review gates."
+    }
+  ]
+}

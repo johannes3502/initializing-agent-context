@@ -117,6 +117,11 @@ documented above.
 See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
 Release steps: [PUBLISHING.md](PUBLISHING.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
+## Research and evaluation
+
+The scientific review, architecture assessment, source ledger, and paired
+benchmark plan are in [`research/`](research/README.md).
+
 ## License
 
 [MIT](LICENSE)

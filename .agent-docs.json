@@ -6,7 +6,8 @@
     "docs/**/*.md",
     "references/*.md",
     "references/**/*.md",
-    "templates/*.md"
+    "templates/*.md",
+    "research/*.md"
   ],
   "exclude": [
     "tests/fixtures/**",
