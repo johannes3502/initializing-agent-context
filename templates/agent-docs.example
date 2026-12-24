@@ -1,6 +1,11 @@
 {
   "required_sections": ["commands", "read_next", "ownership"],
   "root_extra_sections": ["invariants"],
+  "required_sections_by_path": {
+    "plans/**/AGENTS.md": [],
+    "plans/AGENTS.md": [],
+    "tests/AGENTS.md": ["read_next"]
+  },
   "max_lines": {
     "root_warn": 180,
     "root_hard": 260,
@@ -10,6 +15,9 @@
   "soft_root_target": 120,
   "review_max_age_days": 365,
   "check_duplicates": false,
+  "check_evidence": true,
+  "check_commands": true,
+  "auto_exclude_worktrees": true,
   "allow_missing_root": false,
   "section_aliases": {},
   "include": [

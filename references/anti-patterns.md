@@ -111,3 +111,13 @@ from the agent context; never edit a worktree copy as the source of truth.
 Twenty new docs in one change, none verified.
 
 **Fix:** first pass maximum 4 files (or 2 + units, hard cap 8). Expand on demand.
+
+## 17. Stale instructions override the code
+
+An `AGENTS.md` names an old command or convention and the agent follows it
+instead of the code. Agents often follow the file even when they notice the
+conflict.
+
+**Fix:** add the explicit precedence line "Code and tests win if this file is
+stale"; verify `path:line` evidence and command manifests; put `inferred` or
+`unknown` claims under `Open questions`, not in Hard invariants.

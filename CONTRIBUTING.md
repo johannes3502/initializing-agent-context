@@ -23,11 +23,10 @@ you do not trust.
 ## Rules
 
 - One behavior, one test. Add or update a fixture under `tests/fixtures/` for
-  checker and classifier changes.
-- Keep script output ASCII-safe; non-ASCII repository content must not crash a
-  run.
-- Never add a network call or a dependency.
-- Never make a script write to the inspected repository.
+  checker and classifier changes. Security boundaries need regression tests.
+- Do not add a dependency or a network call.
+- Do not make a script write to the inspected repository.
+- Never use `shell=True`; execution goes through the argv/shell adapter.
 - Update `SKILL.md` and `CHANGELOG.md` for user-visible changes.
 - Keep `SKILL.md` metadata version, `CHANGELOG.md`, and release tags in sync.
 - Use clear commit messages; keep unrelated refactors out of a change.

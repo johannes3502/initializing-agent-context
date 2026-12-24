@@ -2,7 +2,7 @@
 
 > Scope: <what this unit owns and what it does not>.
 > Parent: [`../AGENTS.md`](../AGENTS.md). Adjust the relative path for deeper
-> units. Root rules still apply.
+> units. Root rules still apply. **Code and tests win** if this file is stale.
 > This file only states what differs from the parent.
 
 ## Commands

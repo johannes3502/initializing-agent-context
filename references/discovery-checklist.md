@@ -15,6 +15,8 @@ git worktree list
 
 - Confirm the repo root. Inside a submodule, treat the submodule as the repo.
 - Note untracked files, worktrees, submodules, and generated directories.
+  Registered git worktrees are excluded automatically by the scanner, checker,
+  and smoke tool; unregistered copies still need `--skip` or `exclude_dirs`.
 - Do not open `.env`, credentials, keys, database dumps, or customer data.
 - List env file names only: `ls -a | grep '^\\.env'` (bash) or
   `Get-ChildItem -Force -Filter '.env*'` (PowerShell).

@@ -2,6 +2,7 @@
 
 > <One or two sentences: what this repo is, what it deploys, and what it does not own.>
 > Router only: details live in `docs/`, history in `plans/`, decisions in `docs/adr/`.
+> **Code wins:** if this file conflicts with code or tests, follow the code and update this file.
 
 ## Start here
 
@@ -44,6 +45,10 @@
 - **<Area>**: <checkable rule>. Evidence: `path:line`.
 - **<Area>**: <checkable rule>. Evidence: `path:line`.
 - **<Area>**: <checkable rule>. Evidence: `path:line`.
+
+## Open questions
+
+- <Only inferred or unknown claims; keep them out of Hard invariants until verified.>
 
 ## Ask first
 

@@ -23,6 +23,14 @@ import subprocess
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from agent_context import repo_scope  # noqa: E402
 
 
 def configure_stdio() -> None:
@@ -35,36 +43,15 @@ def configure_stdio() -> None:
 
 
 configure_stdio()
-from pathlib import Path
-from typing import Any, Iterable
 
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
 
-SKIP_DIRS = {
-    ".git", ".hg", ".svn",
-    "node_modules", "bower_components", "jspm_packages",
-    "venv", ".venv", "env", ".env.d", "virtualenv",
-    "dist", "build", "out", "target", "bin", "obj",
-    ".next", ".nuxt", ".svelte-kit", ".output", ".vite-cache", ".vite",
-    ".rsbuild", ".angular", ".expo", ".webpack",
-    "coverage", ".nyc_output", "htmlcov",
-    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".nox",
-    "__pycache__", ".ipynb_checkpoints",
-    "test-results", "playwright-report", "blob-report", "cypress/videos", "cypress/screenshots",
-    ".cache", ".parcel-cache", ".turbo", ".eslintcache", ".stylelintcache",
-    ".gradle", ".idea", ".vscode", ".fleet",
-    "vendor", "Pods", "DerivedData", ".terraform", ".terragrunt-cache",
-    "nworktree", "worktrees", ".worktrees",
-    ".yarn", ".pnpm-store", ".npm",
-}
+SKIP_DIRS = repo_scope.DEFAULT_SKIP_DIRS
 
 # Hidden directories worth inspecting for agent/CI configuration.
-ALLOWED_HIDDEN = {
-    ".github", ".gitlab", ".kilo", ".claude", ".cursor", ".agents",
-    ".devcontainer", ".config",
-}
+ALLOWED_HIDDEN = repo_scope.ALLOWED_HIDDEN_DIRS
 
 # Hidden directories that hold tool configuration, not deployable units.
 TOOLING_DIRS = {
@@ -243,32 +230,22 @@ HAZARD_WORDS = ("auth", "security", "payment", "billing", "secret", "credential"
 # ---------------------------------------------------------------------------
 
 
-def should_skip_dir(name: str, extra_skip: set[str]) -> bool:
-    if name in SKIP_DIRS or name in extra_skip:
-        return True
-    if name.startswith(".") and name not in ALLOWED_HIDDEN:
-        return True
-    return False
-
-
-def walk_files(root: Path, max_files: int, extra_skip: set[str]) -> list[Path]:
-    files: list[Path] = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        current = Path(dirpath)
-        dirnames[:] = sorted(
-            d for d in dirnames if not should_skip_dir(d, extra_skip)
-        )
-        for name in sorted(filenames):
-            path = current / name
-            try:
-                if path.is_symlink():
-                    continue
-            except OSError:
-                continue
-            files.append(path)
-            if len(files) >= max_files:
-                return files
-    return files
+def walk_files(
+    root: Path,
+    max_files: int,
+    extra_skip: set[str],
+    config: dict[str, Any] | None = None,
+) -> list[Path]:
+    config = config or {}
+    skip_dirs = set(SKIP_DIRS) | set(extra_skip) | set(config.get("exclude_dirs") or [])
+    return list(repo_scope.iter_files(
+        root,
+        skip_dirs=skip_dirs,
+        allowed_hidden=repo_scope.ALLOWED_HIDDEN_DIRS,
+        exclude_globs=config.get("exclude") or [],
+        auto_worktrees=bool(config.get("auto_exclude_worktrees", True)),
+        max_files=max_files,
+    ))
 
 
 def rel(path: Path, root: Path) -> str:
@@ -313,8 +290,18 @@ def git_info(root: Path) -> dict[str, Any]:
     branch = git(root, "rev-parse", "--abbrev-ref", "HEAD")
     commit = git(root, "rev-parse", "--short", "HEAD")
     dirty = bool(git(root, "status", "--porcelain"))
-    worktrees = git(root, "worktree", "list", "--porcelain")
-    worktree_count = max(1, worktrees.count("worktree ")) if worktrees else 1
+    worktree_paths = repo_scope.git_worktree_paths(root)
+    worktree_count = len(worktree_paths) if worktree_paths else max(
+        1, git(root, "worktree", "list", "--porcelain").count("worktree ")
+    )
+    relative_worktrees: list[str] = []
+    for path in sorted(worktree_paths):
+        if path == root:
+            continue
+        try:
+            relative_worktrees.append(path.relative_to(root).as_posix())
+        except ValueError:
+            continue
     submodules: list[str] = []
     gitmodules = root / ".gitmodules"
     if gitmodules.exists():
@@ -327,6 +314,7 @@ def git_info(root: Path) -> dict[str, Any]:
         "commit": commit,
         "dirty": dirty,
         "worktrees": worktree_count,
+        "worktree_paths": relative_worktrees,
         "submodules": submodules,
     }
 
@@ -481,7 +469,8 @@ def detect_hazards(root: Path, files: Iterable[Path]) -> list[str]:
     return sorted(set(hazards))[:40]
 
 
-def detect_noise(root: Path, files: Iterable[Path]) -> dict[str, Any]:
+def detect_noise(root: Path, files: Iterable[Path],
+                  worktrees: Iterable[Path] | None = None) -> dict[str, Any]:
     root_files = [p for p in files if p.parent == root]
     ext_counts: Counter[str] = Counter(
         p.suffix.lower() or "<none>" for p in root_files
@@ -490,16 +479,27 @@ def detect_noise(root: Path, files: Iterable[Path]) -> dict[str, Any]:
         ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".yml", ".yaml",
         ".log", ".ogg", ".mp3", ".mp4", ".mov", ".pdf",
     }]
+    worktree_paths = set(worktrees) if worktrees is not None else repo_scope.git_worktree_paths(root)
+    worktree_dirs = {
+        name for name in ("nworktree", "worktrees", ".worktrees")
+        if (root / name).is_dir()
+    }
+    for path in worktree_paths:
+        if path == root:
+            continue
+        try:
+            relative = path.relative_to(root)
+        except ValueError:
+            continue
+        if relative.parts:
+            worktree_dirs.add(relative.as_posix())
     return {
         "root_files": len(root_files),
         "root_extensions": [
             {"ext": ext, "files": count} for ext, count in ext_counts.most_common(12)
         ],
         "root_artifacts": len(ignored_like),
-        "worktree_dirs": [
-            name for name in ("nworktree", "worktrees", ".worktrees")
-            if (root / name).is_dir()
-        ],
+        "worktree_dirs": sorted(worktree_dirs),
         "test_results": any((root / name).exists() for name in ("test-results", "playwright-report")),
     }
 
@@ -891,7 +891,11 @@ def detect_state(root: Path, files: list[Path], units: list[dict[str, Any]],
         or (docs["readme_lines"] >= 50 and (docs["contributing"] or docs["adr_markdown"] > 0))
     )
 
-    if agent_files:
+    strong_agent_kinds = {
+        "AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md",
+        "copilot-instructions.md", "cursor-rule", ".aider.conf.yml",
+    }
+    if any(agent["kind"] in strong_agent_kinds for agent in agent_files):
         state, reason = "S3", "agent files present; audit and repair"
     elif code_files == 0 and manifest_count == 0:
         state, reason = "S0", "no code or manifests; bootstrap a walking skeleton"
@@ -930,11 +934,18 @@ def build_warnings(root: Path, files: list[Path], docs: dict[str, Any],
         if any(Path(item["path"]).parent == Path(".") for item in manifests):
             warnings.append("root manifest present but no lockfile detected")
     for agent in agent_files:
+        if agent["kind"] not in {"AGENTS.md", "CLAUDE.md"}:
+            continue
         if agent["lines"] > 260:
             warnings.append(f"{agent['path']}: {agent['lines']} lines exceeds the hard 260-line limit")
         elif agent["path"].endswith("AGENTS.md") and agent["lines"] > 180 and "/" not in agent["path"]:
             warnings.append(f"{agent['path']}: {agent['lines']} lines is above the root budget")
-    if agent_files and not any(agent["kind"] == "AGENTS.md" for agent in agent_files):
+    strong_non_agent = [
+        agent for agent in agent_files
+        if agent["kind"] in {"CLAUDE.md", "CLAUDE.local.md", "GEMINI.md",
+                             "copilot-instructions.md", "cursor-rule", ".aider.conf.yml"}
+    ]
+    if strong_non_agent and not any(agent["kind"] == "AGENTS.md" for agent in agent_files):
         warnings.append("CLAUDE.md/GEMINI.md present but no AGENTS.md; consider one shared AGENTS.md")
     if docs["docs_markdown"] >= 2 and not agent_files:
         warnings.append("docs exist but no agent entry file; derive AGENTS.md from the docs")
@@ -989,7 +1000,8 @@ def build_fact_sheet(root: Path, files: list[Path], depth: int) -> dict[str, Any
     database = detect_database(root, files)
     env_files = detect_env_files(root, files)
     hazards = detect_hazards(root, files)
-    noise = detect_noise(root, files)
+    worktrees = repo_scope.git_worktree_paths(root)
+    noise = detect_noise(root, files, worktrees)
     units = build_units(root, files, depth)
     state = detect_state(root, files, units, docs, agent_files)
     warnings = build_warnings(root, files, docs, agent_files, tests, ci, manifests, units, noise, env_files)
@@ -1138,7 +1150,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: not a directory: {root}", file=sys.stderr)
         return 2
     extra_skip = {item.strip() for item in args.skip if item.strip()}
-    files = walk_files(root, args.max_files, extra_skip)
+    config = repo_scope.load_agent_docs_config(root)
+    files = walk_files(root, args.max_files, extra_skip, config)
     fact = build_fact_sheet(root, files, args.depth)
     if args.json:
         print(json.dumps(fact, indent=2, ensure_ascii=False))

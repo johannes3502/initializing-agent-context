@@ -21,8 +21,8 @@ of guessing them, and installs a checker so drift becomes visible.
 | Tool | Purpose |
 |---|---|
 | `scripts/scan_repo.py` | Read-only inventory: state, units, stacks, manifests, commands, tests, CI, hazards |
-| `scripts/check_agent_docs.py` | Links, anchors, required sections, size budgets, ownership, volatile numbers, duplicates, index coverage |
-| `scripts/smoke_commands.py` | Extract documented commands, classify them, optionally run only reviewed categories |
+| `scripts/check_agent_docs.py` | Links, anchors, required sections, size budgets, ownership, volatile numbers, duplicates, index coverage, evidence and command manifest checks |
+| `scripts/smoke_commands.py` | Extract documented commands, classify them, optionally run only explicitly reviewed categories |
 
 The skill is a workflow, not a generator: it picks one of four states (empty,
 code without docs, docs without agent context, existing setup), creates only the
@@ -87,23 +87,32 @@ unverified commands.
 
 ## Safety
 
-- All scripts are read-only; they never modify the inspected repository.
+- All scripts are read-only unless you explicitly request command execution through
+  `smoke_commands.py`; they never modify the inspected repository otherwise.
 - No network access, no third-party Python packages, Python 3.10+.
-- The smoke tool never executes `setup`, `test`, `server`, `dangerous`, or
-  unclassified commands by default.
+- `smoke_commands.py` executes nothing by default. `--run-safe` runs only known
+  read-only flags (for example `pytest --collect-only`), never `info`, `test`,
+  `setup`, `server`, `dangerous`, or unclassified commands. Use `--run-info`,
+  `--run-tests`, or `--run <categories>` explicitly; `dangerous` also requires
+  `--allow-dangerous`.
+- Working directories are confined to the repository root; execution uses an
+  explicit argv and shell adapter, never `shell=True`.
 - Review the classification before running a category, especially in untrusted
-  repositories.
-- Secrets, `.env` files, and customer data are never read or written.
+  repositories. Documented commands are untrusted input.
+- The scanner and checker never read `.env` contents; the smoke tool refuses
+  obvious secret reads (`cat .env`, keys/tokens) and does not auto-run `info`.
 
 ## Repository layout
 
 ```text
 SKILL.md                 workflow, states, gates
 scripts/                 scanner, doc checker, command smoke tool
+scripts/agent_context/   shared repo scope, worktree and config policy
 references/              discovery, states, templates, anti-patterns, profiles
 templates/               AGENTS.md, docs index, ADR, checker config
 tests/                   unit tests and fixtures
 .github/                 CI, release workflow, issue templates
+research/                scientific review, source ledger, architecture and benchmark plan
 ```
 
 ## Compatibility

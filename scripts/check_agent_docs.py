@@ -32,6 +32,12 @@ from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import unquote
 
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from agent_context import repo_scope  # noqa: E402
+
 
 def configure_stdio() -> None:
     """Keep non-ASCII repository content from crashing output."""
@@ -51,6 +57,7 @@ configure_stdio()
 DEFAULT_CONFIG: dict[str, Any] = {
     "required_sections": ["commands", "read_next", "ownership"],
     "root_extra_sections": ["invariants"],
+    "required_sections_by_path": {},
     "max_lines": {
         "root_warn": 180,
         "root_hard": 260,
@@ -60,18 +67,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "soft_root_target": 120,
     "review_max_age_days": 365,
     "check_duplicates": False,
+    "check_evidence": True,
+    "check_commands": True,
     "allow_missing_root": False,
+    "auto_exclude_worktrees": True,
     "section_aliases": {},
     "include": [
         "AGENTS.md", "README.md",
         "docs/*.md", "docs/**/*.md", "doc/*.md", "doc/**/*.md",
     ],
-    "exclude_dirs": [
-        "node_modules", "venv", ".venv", "dist", "build", "out", "target",
-        ".git", ".next", ".nuxt", "coverage", "test-results",
-        "playwright-report", "nworktree", "worktrees", ".worktrees",
-        "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
-    ],
+    "exclude_dirs": sorted(repo_scope.DEFAULT_SKIP_DIRS),
     "exclude": [],
 }
 
@@ -109,6 +114,16 @@ BOILERPLATE_RE = re.compile(
     r"^(?:owner|last reviewed|review by|n\u00e4chste pr\u00fcfung|parent|scope)\b",
     re.IGNORECASE,
 )
+EVIDENCE_RE = re.compile(r"`([^`\n]+?):(\d+)(?:-(\d+))?`")
+NPM_RUN_RE = re.compile(r"\bnpm\s+run(?:-script)?\s+([A-Za-z0-9_.:-]+)")
+PY_SCRIPT_RE = re.compile(
+    r"^(?:(?:python(?:3|\.exe)?|py)\s+)([A-Za-z0-9_./\\-]+\.py)\b"
+)
+FENCE_LINE_RE = re.compile(r"^\s*(```|~~~)\s*([A-Za-z0-9_+.-]*)")
+SHELL_FENCE_LANGS = {
+    "bash", "sh", "zsh", "shell", "console", "powershell", "ps1", "pwsh", "cmd", "bat",
+}
+PLACEHOLDER_RE = re.compile(r"(<[^>]+>|\{[^}]+\}|\.\.\.|YOUR_|your-|example\.com)")
 
 VOLATILE_PATTERNS = [
     (re.compile(r"\b\d{2,5}\s+(?:tests?|passed|failed|files?|lines?)\b", re.IGNORECASE),
@@ -193,10 +208,16 @@ def heading_key(text: str) -> str:
 
 def anchors(path: Path) -> set[str]:
     result: set[str] = set()
+    seen: dict[str, int] = {}
     for line in read_text(path).splitlines():
         match = HEADING_RE.match(line)
-        if match:
-            result.add(github_slug(match.group(2)))
+        if not match:
+            continue
+        base = github_slug(match.group(2))
+        count = seen.get(base, 0)
+        slug = base if count == 0 else f"{base}-{count}"
+        seen[base] = count + 1
+        result.add(slug)
     return result
 
 
@@ -266,35 +287,33 @@ def rel(path: Path, root: Path) -> str:
         return path.as_posix()
 
 
+def add_error(errors: list[str], rule: str, message: str) -> None:
+    errors.append(f"[{rule}] {message}")
+
+
+def add_warning(warnings: list[str], rule: str, message: str) -> None:
+    warnings.append(f"[{rule}] {message}")
+
+
 def collect_files(root: Path, config: dict[str, Any]) -> list[Path]:
-    exclude = set(config.get("exclude_dirs", []))
+    exclude_dirs = set(config.get("exclude_dirs", repo_scope.DEFAULT_SKIP_DIRS))
     exclude_globs = list(config.get("exclude", []))
     include = list(config.get("include", []))
     files: list[Path] = []
-    for dirpath, dirnames, filenames in os_walk(root, exclude):
-        for name in filenames:
-            path = Path(dirpath) / name
-            relative = rel(path, root)
-            if any(fnmatch.fnmatch(relative, pattern) for pattern in exclude_globs):
-                continue
-            if path.name in {"AGENTS.md", "CLAUDE.md"}:
-                files.append(path)
-                continue
-            if any(fnmatch.fnmatch(relative, pattern) for pattern in include):
-                files.append(path)
+    for path in repo_scope.iter_files(
+        root,
+        skip_dirs=exclude_dirs,
+        allowed_hidden=repo_scope.ALLOWED_HIDDEN_DIRS,
+        exclude_globs=exclude_globs,
+        auto_worktrees=bool(config.get("auto_exclude_worktrees", True)),
+    ):
+        if path.name in {"AGENTS.md", "CLAUDE.md"}:
+            files.append(path)
+            continue
+        relative = rel(path, root)
+        if any(fnmatch.fnmatch(relative, pattern) for pattern in include):
+            files.append(path)
     return sorted(set(files))
-
-
-def os_walk(root: Path, exclude: set[str]):
-    import os
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(
-            d for d in dirnames
-            if d not in exclude and not (d.startswith(".") and d not in {
-                ".github", ".gitlab", ".kilo", ".claude", ".cursor", ".agents",
-            })
-        )
-        yield dirpath, dirnames, filenames
 
 
 # ---------------------------------------------------------------------------
@@ -306,52 +325,77 @@ def check_links(path: Path, text: str, root: Path, errors: list[str]) -> None:
     stripped = strip_code(text)
     relative = rel(path, root)
     for match in LINK_RE.finditer(stripped):
-        target = match.group(1)
+        target = match.group(1).strip("<>")
+        if target.startswith("#"):
+            fragment = unquote(target[1:])
+            if fragment and fragment not in anchors(path):
+                add_error(errors, "DOC-ANCHOR-MISSING", f"{relative}: missing anchor: {target}")
+            continue
         resolved = resolve_link(path, target, root)
         if resolved is None:
             continue
         if not is_relative_to(resolved, root):
-            errors.append(f"{relative}: link escapes the repository: {target}")
+            add_error(errors, "DOC-LINK-ESCAPE", f"{relative}: link escapes the repository: {target}")
             continue
         if not resolved.exists():
-            errors.append(f"{relative}: missing link target: {target} -> {rel(resolved, root)}")
+            add_error(
+                errors,
+                "DOC-LINK-MISSING",
+                f"{relative}: missing link target: {target} -> {rel(resolved, root)}",
+            )
             continue
         if "#" in target and resolved.suffix.lower() == ".md":
             fragment = unquote(target.split("#", 1)[1])
             if fragment and fragment not in anchors(resolved):
-                errors.append(f"{relative}: missing anchor: {target}")
+                add_error(errors, "DOC-ANCHOR-MISSING", f"{relative}: missing anchor: {target}")
+
+
+def required_sections_for(relative: str, config: dict[str, Any], is_root: bool) -> list[str]:
+    required = list(config.get("required_sections", []))
+    overrides = config.get("required_sections_by_path") or {}
+    if isinstance(overrides, dict):
+        for pattern, sections in overrides.items():
+            if not isinstance(sections, list):
+                continue
+            if fnmatch.fnmatch(relative, str(pattern)) or fnmatch.fnmatch(
+                relative, str(pattern).replace("**/", "")
+            ):
+                required = [str(item) for item in sections]
+    if is_root:
+        required.extend(config.get("root_extra_sections", []))
+    return required
 
 
 def check_agent_file(path: Path, text: str, root: Path, config: dict[str, Any],
                      warnings: list[str], errors: list[str]) -> None:
     relative = rel(path, root)
-    is_root = path == root / "AGENTS.md"
+    is_root = path in {root / "AGENTS.md", root / "CLAUDE.md"}
     lines = len(text.splitlines())
     max_lines = config["max_lines"]
     warn_limit = int(max_lines["root_warn"] if is_root else max_lines["unit_warn"])
     hard_limit = int(max_lines["root_hard"] if is_root else max_lines["unit_hard"])
 
     if lines > hard_limit:
-        errors.append(f"{relative}: {lines} lines exceeds the hard limit of {hard_limit}")
+        add_error(errors, "DOC-SIZE-HARD", f"{relative}: {lines} lines exceeds the hard limit of {hard_limit}")
     elif lines > warn_limit:
-        warnings.append(f"{relative}: {lines} lines is above the warning limit of {warn_limit}")
+        add_warning(warnings, "DOC-SIZE-WARN", f"{relative}: {lines} lines is above the warning limit of {warn_limit}")
     if is_root and lines > int(config.get("soft_root_target", 120)):
-        warnings.append(
+        add_warning(
+            warnings,
+            "DOC-SIZE-SOFT",
             f"{relative}: {lines} lines is above the soft root target of "
-            f"{config.get('soft_root_target', 120)}"
+            f"{config.get('soft_root_target', 120)}",
         )
 
-    required = list(config.get("required_sections", []))
-    if is_root:
-        required.extend(config.get("root_extra_sections", []))
+    required = required_sections_for(relative, config, is_root)
     aliases = section_alias_map(config)
     for section in required:
         if not has_section(text, section, aliases):
-            warnings.append(f"{relative}: recommended section missing: {section}")
+            add_warning(warnings, "DOC-SECTION-MISSING", f"{relative}: recommended section missing: {section}")
 
     owner = OWNER_RE.search(text)
     if not owner:
-        warnings.append(f"{relative}: no Owner line found")
+        add_warning(warnings, "DOC-OWNER-MISSING", f"{relative}: no Owner line found")
 
     last = LAST_REVIEWED_RE.search(text)
     review_by = REVIEW_BY_RE.search(text)
@@ -366,20 +410,141 @@ def check_agent_file(path: Path, text: str, root: Path, config: dict[str, Any],
             today = parsed
 
     if last_date is None and review_date is None:
-        warnings.append(f"{relative}: no review date (Last reviewed / Review by)")
+        add_warning(warnings, "DOC-REVIEW-MISSING", f"{relative}: no review date (Last reviewed / Review by)")
     if review_date and review_date < today:
-        warnings.append(f"{relative}: review overdue since {review_date.isoformat()}")
+        add_warning(warnings, "DOC-REVIEW-OVERDUE", f"{relative}: review overdue since {review_date.isoformat()}")
     if last_date:
         age = (today - last_date).days
         max_age = int(config.get("review_max_age_days", 365))
         if age > max_age:
-            warnings.append(f"{relative}: last reviewed {age} days ago (max {max_age})")
+            add_warning(
+                warnings,
+                "DOC-REVIEW-OLD",
+                f"{relative}: last reviewed {age} days ago (max {max_age})",
+            )
 
     for pattern, label in VOLATILE_PATTERNS:
         matches = list(pattern.finditer(strip_code(text)))
         if matches:
             snippet = matches[0].group(0).strip()
-            warnings.append(f"{relative}: volatile {label}: {snippet!r}")
+            add_warning(warnings, "DOC-VOLATILE", f"{relative}: volatile {label}: {snippet!r}")
+
+
+def check_evidence(path: Path, text: str, root: Path, warnings: list[str]) -> None:
+    relative = rel(path, root)
+    for match in EVIDENCE_RE.finditer(text):
+        raw = match.group(1).strip()
+        start = int(match.group(2))
+        end = int(match.group(3)) if match.group(3) else None
+        if not raw or "://" in raw or raw.startswith(("/", "~", "\\")) or re.match(r"^[A-Za-z]:", raw):
+            continue
+        if any(char in raw for char in "<>*?{}"):
+            continue
+        # Require a path-like token: a slash, a filename with a letter
+        # extension, or a well-known extensionless manifest. This avoids
+        # treating host:port pairs (`localhost:8001`) as file references.
+        leaf = raw.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+        has_extension = bool(re.search(r"\.[A-Za-z][A-Za-z0-9]{0,9}$", leaf))
+        if "/" not in raw and "\\" not in raw and not has_extension and leaf not in {
+            "Dockerfile", "Makefile", "Containerfile", "Procfile",
+        }:
+            continue
+        candidates = [root / raw, path.parent / raw]
+        found = next((candidate for candidate in candidates if candidate.is_file()), None)
+        if found is None:
+            add_warning(warnings, "DOC-EVIDENCE-PATH", f"{relative}: evidence path not found: `{raw}:{start}`")
+            continue
+        line_count = len(read_text(found).splitlines())
+        invalid = start < 1 or start > line_count
+        if end is not None and (end < start or end > line_count):
+            invalid = True
+        if invalid:
+            add_warning(
+                warnings,
+                "DOC-EVIDENCE-LINE",
+                f"{relative}: evidence line out of range: `{raw}:{start}"
+                f"{'-' + str(end) if end is not None else ''}` (file has {line_count} lines)",
+            )
+
+
+def shell_command_lines(text: str) -> Iterable[tuple[int, str]]:
+    in_fence = False
+    lang = ""
+    for number, line in enumerate(text.splitlines(), 1):
+        fence = FENCE_LINE_RE.match(line)
+        if fence:
+            if not in_fence:
+                in_fence = True
+                lang = fence.group(2).lower()
+            else:
+                in_fence = False
+                lang = ""
+            continue
+        if not in_fence or lang not in SHELL_FENCE_LANGS:
+            continue
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.endswith("\\"):
+            continue
+        stripped = re.sub(r"^(?:\$|>|PS>)\s+", "", stripped)
+        yield number, stripped
+
+
+def discover_repo_index(root: Path, config: dict[str, Any]) -> tuple[set[str], set[str]]:
+    scripts: set[str] = set()
+    paths: set[str] = set()
+    exclude_dirs = set(config.get("exclude_dirs", repo_scope.DEFAULT_SKIP_DIRS))
+    for path in repo_scope.iter_files(
+        root,
+        skip_dirs=exclude_dirs,
+        allowed_hidden=repo_scope.ALLOWED_HIDDEN_DIRS,
+        exclude_globs=config.get("exclude", []),
+        auto_worktrees=bool(config.get("auto_exclude_worktrees", True)),
+        max_files=50_000,
+    ):
+        paths.add(rel(path, root))
+        if path.name != "package.json":
+            continue
+        try:
+            data = json.loads(read_text(path))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(data, dict) and isinstance(data.get("scripts"), dict):
+            scripts.update(str(key) for key in data["scripts"])
+    return scripts, paths
+
+
+def check_commands(path: Path, text: str, root: Path, package_scripts: set[str],
+                   repo_paths: set[str], warnings: list[str]) -> None:
+    relative = rel(path, root)
+    for line_number, command in shell_command_lines(text):
+        if PLACEHOLDER_RE.search(command):
+            continue
+        for match in NPM_RUN_RE.finditer(command):
+            script = match.group(1)
+            if script not in package_scripts:
+                add_warning(
+                    warnings,
+                    "DOC-COMMAND-NPM",
+                    f"{relative}:{line_number}: npm script not found in any package.json: {script}",
+                )
+        script_match = PY_SCRIPT_RE.match(command)
+        if script_match:
+            target = script_match.group(1).replace("\\", "/")
+            if any(char in target for char in "$<>{}*?"):
+                continue
+            candidates = {root / target, path.parent / target}
+            exists = any(candidate.is_file() for candidate in candidates)
+            if not exists:
+                suffix = "/" + target.lstrip("./")
+                exists = any(item == target.lstrip("./") or item.endswith(suffix) for item in repo_paths)
+            if not exists:
+                add_warning(
+                    warnings,
+                    "DOC-COMMAND-PY",
+                    f"{relative}:{line_number}: Python script path not found: {target}",
+                )
 
 
 def check_index(root: Path, agents: list[Path], warnings: list[str]) -> None:
@@ -417,9 +582,11 @@ def check_index(root: Path, agents: list[Path], warnings: list[str]) -> None:
                     linked = True
                     break
         if not linked:
-            warnings.append(
+            add_warning(
+                warnings,
+                "DOC-INDEX",
                 f"{rel(parent, root)}: does not link child {rel(child, root)} "
-                "(index coverage)"
+                "(index coverage)",
             )
 
 
@@ -449,12 +616,14 @@ def check_duplicates(agents: list[Path], root: Path, warnings: list[str]) -> Non
     for fact, files in facts.items():
         if len(files) < 2:
             continue
-        warnings.append(
-            "possible duplicate fact in " + ", ".join(sorted(files)) + f": {fact[:90]!r}"
+        add_warning(
+            warnings,
+            "DOC-DUPLICATE",
+            "possible duplicate fact in " + ", ".join(sorted(files)) + f": {fact[:90]!r}",
         )
         reported += 1
         if reported >= 20:
-            warnings.append("... duplicate report truncated at 20 items")
+            add_warning(warnings, "DOC-DUPLICATE", "... duplicate report truncated at 20 items")
             break
 
 
@@ -465,17 +634,26 @@ def run(root: Path, config: dict[str, Any], want_duplicates: bool, check_indexes
 
     agents = [p for p in files if p.name == "AGENTS.md"]
     if not agents and not config.get("allow_missing_root", False):
-        warnings.append("no AGENTS.md at the repository root")
+        add_warning(warnings, "DOC-ROOT-MISSING", "no AGENTS.md at the repository root")
+
+    package_scripts: set[str] = set()
+    repo_paths: set[str] = set()
+    if config.get("check_commands", True):
+        package_scripts, repo_paths = discover_repo_index(root, config)
 
     for path in files:
         if not path.exists():
             continue
         text = read_text(path)
         if has_mojibake(text):
-            warnings.append(f"{rel(path, root)}: possible UTF-8 mojibake")
+            add_warning(warnings, "DOC-MOJIBAKE", f"{rel(path, root)}: possible UTF-8 mojibake")
         check_links(path, text, root, errors)
-        if path.name == "AGENTS.md":
+        if path.name in {"AGENTS.md", "CLAUDE.md"}:
             check_agent_file(path, text, root, config, warnings, errors)
+            if config.get("check_evidence", True):
+                check_evidence(path, text, root, warnings)
+            if config.get("check_commands", True):
+                check_commands(path, text, root, package_scripts, repo_paths, warnings)
 
     if check_indexes:
         check_index(root, agents, warnings)
@@ -483,6 +661,7 @@ def run(root: Path, config: dict[str, Any], want_duplicates: bool, check_indexes
         check_duplicates(agents, root, warnings)
 
     return {
+        "schema": "agent-docs-check/v1",
         "root": str(root),
         "files_checked": len(files),
         "agents": [rel(p, root) for p in agents],

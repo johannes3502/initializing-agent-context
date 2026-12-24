@@ -4,6 +4,11 @@ Stand: 2026-12-22
 Untersuchter Stand: `johannes3502/initializing-agent-context`, Commit `733a1b4`,
 Release `v1.1.1` (MIT)
 
+> **Hinweis zur Weiterentwicklung:** Diese Research-Dokumente beschreiben die
+> Ausgangsversion `v1.1.1`. Die Optimierungen dazu sind in `v1.2.0` umgesetzt
+> (siehe `CHANGELOG.md`); die Befunde bleiben als Ausgangsanalyse und
+> Benchmark-Grundlage erhalten.
+
 Dieses Verzeichnis enthält die Dokumentation der wissenschaftlichen Einordnung,
 die konkrete Code-Review, die Architekturbewertung mit Refactoring-Vorschlägen
 und den Benchmark-Plan für das Skill `initializing-agent-context`. Der Skill-Code

@@ -1,15 +1,24 @@
 #!/usr/bin/env python3
-"""Extract and optionally run commands documented in Markdown.
+"""Extract, classify, and optionally run commands documented in Markdown.
 
 Reads fenced shell blocks from AGENTS.md, README.md and docs/**/*.md, tracks
-`cd` lines inside each block, classifies commands, and optionally executes the
-safe ones. Setup commands (venv/pip/install), tests, servers, and dangerous
-commands are never executed unless their category is explicitly requested.
+`cd` lines inside each block, classifies commands, and optionally executes only
+categories explicitly requested by the user.
+
+Safety model:
+- No command runs by default.
+- `--run-safe` runs only known read-only flags (for example `pytest
+  --collect-only`, `npx tsc --noEmit`), never `info`, `test`, `setup`, `server`,
+  `dangerous`, or unclassified commands.
+- `--run-info` is separate because info includes file readers.
+- Working directories are confined to the repository root.
+- Execution uses an explicit argv and shell adapter, never `shell=True`.
 
 Usage:
     python smoke_commands.py --root .
     python smoke_commands.py --root . --run-safe
-    python smoke_commands.py --root . --run safe,info,test --timeout 60
+    python smoke_commands.py --root . --run-info
+    python smoke_commands.py --root . --run test --timeout 60
     python smoke_commands.py --root . --json
 """
 
@@ -17,14 +26,20 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from agent_context import repo_scope  # noqa: E402
 
 
 def configure_stdio() -> None:
@@ -38,14 +53,14 @@ def configure_stdio() -> None:
 
 configure_stdio()
 
-SHELL_LANGS = {"bash", "sh", "shell", "console", "powershell", "ps1", "pwsh", "cmd", "bat"}
-FENCE_RE = re.compile(r"^\s*(```|~~~)\s*([A-Za-z0-9_+.-]*)")
-SKIP_DIRS = {
-    ".git", "node_modules", "venv", ".venv", "dist", "build", "out", "target",
-    ".next", ".nuxt", "coverage", "test-results", "playwright-report",
-    "nworktree", "worktrees", ".worktrees", "__pycache__", ".pytest_cache",
-    ".mypy_cache", ".ruff_cache", ".tox", ".nox",
+SHELL_LANGS = {"bash", "sh", "zsh", "shell", "console", "powershell", "ps1", "pwsh", "cmd", "bat"}
+SHELL_KINDS = {
+    "bash": "bash", "sh": "bash", "zsh": "bash", "shell": "bash", "console": "bash",
+    "powershell": "powershell", "ps1": "powershell", "pwsh": "powershell",
+    "cmd": "cmd", "bat": "cmd",
 }
+FENCE_RE = re.compile(r"^\s*(```|~~~)\s*([A-Za-z0-9_+.-]*)")
+SKIP_DIRS = repo_scope.DEFAULT_SKIP_DIRS
 PLACEHOLDER_RE = re.compile(r"(<[^>]+>|\{[^}]+\}|\.\.\.|YOUR_|your-|example\.com)")
 INLINE_PYTHON_RE = re.compile(r"\bpython(?:3|\.exe)?\s+-c\b", re.IGNORECASE)
 GRADLEW_RE = re.compile(r"(?:^|[/\\])gradlew(?:\.bat)?\b", re.IGNORECASE)
@@ -74,13 +89,37 @@ DANGEROUS = (
     "aws ", "gcloud ", "az ", "psql ", "mysql ",
     "createdb ", "dropdb ", "pg_ctl ", "initdb ",
 )
-SAFE_FLAGS = ("check:map-local", "config --format json")
 SERVICE_CMD_RE = re.compile(
     r"(?:^|[;&|]\s*)service\s+[A-Za-z0-9_.-]+", re.IGNORECASE
 )
-SAFE_FLAG_RE = re.compile(
-    r"(?:^|\s)--(?:help|version|dry-run|collect-only|list|list-tests"
-    r"|showconfig|print-config|noemit)(?:\s|$)"
+SECRET_READ_RE = re.compile(
+    r"^(?:cat|type|head|tail|less|more|get-content|gc)\s+.*"
+    r"(?:\.env(?:\b|\.)|id_rsa|id_ed25519|\.pem\b|\.key\b|secret|credential|token)",
+    re.IGNORECASE,
+)
+# Only known read-only tools/flags are "safe". Generic `--help` after an
+# arbitrary script is intentionally NOT safe (e.g. `python script.py --help`).
+SAFE_PATTERNS = (
+    re.compile(
+        r"^(?:(?:python(?:3|\.exe)?|py(?:\.exe)?)\s+-m\s+)?pytest\b"
+        r".*\s--(?:collect-only|help|version)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^(?:(?:python(?:3|\.exe)?|py(?:\.exe)?)\s+-m\s+)?(?:unittest)\b"
+        r".*\s--help\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^(?:npx\s+)?tsc\b.*\s--(?:noEmit|showConfig|help|version)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^(?:npx\s+)?(?:eslint|ruff|mypy|vitest|jest)\b"
+        r".*\s--(?:help|version|list|list-tests|listTests)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"^npx\s+playwright\s+test\b.*\s--list\b", re.IGNORECASE),
 )
 SERVER = (
     "uvicorn", "gunicorn", "flask run", "runserver", "npm run dev",
@@ -94,7 +133,7 @@ TEST = (
     "npm run test", "pnpm test", "yarn test", "rspec", "phpunit", "ruby -itest",
 )
 INFO = (
-    "pwd", "ls", "cat ", "git status", "git log", "git diff", "git branch",
+    "pwd", "ls", "cat ", "type ", "git status", "git log", "git diff", "git branch",
     "node --version", "python --version", "python3 --version", "npm --version",
     "pnpm --version", "yarn --version", "go version", "cargo --version",
     "dotnet --version", "java -version", "php --version", "ruby --version",
@@ -104,7 +143,6 @@ BUILD = (
     "vite build", "next build", "nuxt build", "go build", "cargo build",
     "dotnet build", "mvn package", "mvn verify", "docker build",
 )
-
 DOCKER_RE = re.compile(r"^docker(\s+compose)?\b", re.IGNORECASE)
 DOCKER_READONLY = (
     "compose ps", "compose logs", "compose config", "compose images",
@@ -127,28 +165,27 @@ def read_text(path: Path) -> str:
 
 
 def rel(path: Path, root: Path) -> str:
-    try:
-        return path.relative_to(root).as_posix()
-    except ValueError:
-        return path.as_posix()
+    return repo_scope.rel_posix(path, root)
 
 
-def collect_markdown(root: Path) -> list[Path]:
+def collect_markdown(root: Path, config: dict[str, Any] | None = None) -> list[Path]:
+    config = config or {}
+    skip_dirs = set(SKIP_DIRS) | set(config.get("exclude_dirs") or [])
+    exclude_globs = list(config.get("exclude") or [])
     files: list[Path] = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(
-            d for d in dirnames
-            if d not in SKIP_DIRS and not (d.startswith(".") and d not in {
-                ".github", ".gitlab", ".kilo", ".claude", ".cursor", ".agents",
-            })
-        )
-        for name in sorted(filenames):
-            path = Path(dirpath) / name
-            relative = rel(path, root)
-            if name in {"AGENTS.md", "README.md"} or (
-                "docs" in Path(relative).parts and path.suffix.lower() in {".md", ".mdx"}
-            ):
-                files.append(path)
+    for path in repo_scope.iter_files(
+        root,
+        skip_dirs=skip_dirs,
+        allowed_hidden=repo_scope.ALLOWED_HIDDEN_DIRS,
+        exclude_globs=exclude_globs,
+        auto_worktrees=bool(config.get("auto_exclude_worktrees", True)),
+    ):
+        name = path.name
+        relative = rel(path, root)
+        if name in {"AGENTS.md", "README.md"} or (
+            "docs" in Path(relative).parts and path.suffix.lower() in {".md", ".mdx"}
+        ):
+            files.append(path)
     return files
 
 
@@ -158,6 +195,26 @@ def normalize_cwd(current: str, target: str) -> str:
         return target
     joined = posixpath.normpath(posixpath.join(current or ".", target.replace("\\", "/")))
     return "" if joined == "." else joined
+
+
+def cwd_escapes(cwd: str) -> bool:
+    if cwd in {"", "."}:
+        return False
+    if cwd.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", cwd):
+        return True
+    normalized = posixpath.normpath(cwd.replace("\\", "/"))
+    return normalized == ".." or normalized.startswith("../")
+
+
+def resolve_cwd(root: Path, cwd: str) -> Path | None:
+    if cwd_escapes(cwd) or has_shell_operator(cwd):
+        return None
+    try:
+        resolved = (root / cwd).resolve()
+        resolved.relative_to(root.resolve())
+    except (OSError, ValueError):
+        return None
+    return resolved
 
 
 def extract(path: Path, root: Path) -> list[dict[str, Any]]:
@@ -198,6 +255,7 @@ def extract(path: Path, root: Path) -> list[dict[str, Any]]:
             "file": rel(path, root),
             "line": number,
             "cwd": cwd or ".",
+            "shell": SHELL_KINDS.get(lang, "bash"),
             "command": stripped,
         })
     return commands
@@ -245,13 +303,15 @@ def has_shell_operator(command: str) -> bool:
     return False
 
 
-def classify(item: dict[str, Any]) -> tuple[str, str]:
+def classify(item: dict[str, Any], root: Path | None = None) -> tuple[str, str]:
     command = item["command"]
     clean = strip_shell_comment(command)
     lower = clean.lower()
     cwd = item["cwd"]
 
-    if cwd.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", cwd):
+    if cwd_escapes(cwd) or has_shell_operator(cwd):
+        return "skip", "working directory outside repository"
+    if root is not None and resolve_cwd(root, cwd) is None:
         return "skip", "working directory outside repository"
     if has_shell_operator(clean):
         return "skip", "compound command or shell operator"
@@ -263,6 +323,8 @@ def classify(item: dict[str, Any]) -> tuple[str, str]:
         return "dangerous", "docker command changes containers or host state"
     if FRAGMENT_RE.match(clean):
         return "skip", "fragment of a multi-line command block"
+    if SECRET_READ_RE.search(clean):
+        return "skip", "may read secret material"
     if any(token in lower for token in DANGEROUS):
         if "systemctl" in lower and any(
             word in lower for word in ("status", "is-active", "list-units", "cat")
@@ -279,8 +341,8 @@ def classify(item: dict[str, Any]) -> tuple[str, str]:
         return "server", "runs a long-running start script"
     if any(token in lower for token in SETUP):
         return "setup", "installs dependencies or creates an environment"
-    if SAFE_FLAG_RE.search(lower) or any(token in lower for token in SAFE_FLAGS):
-        return "safe", "read-only flag"
+    if any(pattern.search(clean) for pattern in SAFE_PATTERNS):
+        return "safe", "known read-only flag"
     if GRADLEW_RE.search(clean):
         if "test" in lower:
             return "test", "Gradle test task"
@@ -296,17 +358,50 @@ def classify(item: dict[str, Any]) -> tuple[str, str]:
     return "unknown", "not classified"
 
 
+def build_argv(command: str, shell_kind: str) -> list[str]:
+    if shell_kind == "powershell":
+        executable = shutil.which("pwsh") or shutil.which("powershell")
+        if not executable:
+            raise FileNotFoundError("PowerShell is not available")
+        return [executable, "-NoProfile", "-NonInteractive", "-Command", command]
+    if shell_kind == "cmd":
+        executable = shutil.which("cmd") or shutil.which("cmd.exe")
+        if not executable:
+            raise FileNotFoundError("cmd.exe is not available")
+        return [executable, "/d", "/s", "/c", command]
+    if sys.platform == "win32":
+        executable = shutil.which("bash") or shutil.which("sh")
+        if not executable:
+            raise FileNotFoundError("bash/sh is not available on this host")
+        return [executable, "-c", command]
+    executable = shutil.which("sh") or "/bin/sh"
+    return [executable, "-c", command]
+
+
 def run_one(item: dict[str, Any], root: Path, timeout: int) -> None:
-    cwd = (root / item["cwd"]).resolve()
+    cwd = resolve_cwd(root, item["cwd"])
     started = time.monotonic()
+    if cwd is None:
+        item["status"] = "error"
+        item["exit_code"] = None
+        item["output"] = "working directory is outside the repository root"
+        item["seconds"] = round(time.monotonic() - started, 2)
+        return
+    if not cwd.is_dir():
+        item["status"] = "error"
+        item["exit_code"] = None
+        item["output"] = f"working directory does not exist: {item['cwd']}"
+        item["seconds"] = round(time.monotonic() - started, 2)
+        return
     try:
+        argv = build_argv(item["command"], item.get("shell", "bash"))
         result = subprocess.run(
-            item["command"],
+            argv,
             cwd=str(cwd),
-            shell=True,
             capture_output=True,
             text=True,
             timeout=timeout,
+            shell=False,
         )
         item["exit_code"] = result.returncode
         output = (result.stdout or "") + (result.stderr or "")
@@ -316,7 +411,7 @@ def run_one(item: dict[str, Any], root: Path, timeout: int) -> None:
         item["status"] = "timeout"
         item["exit_code"] = None
         item["output"] = f"timed out after {timeout}s"
-    except OSError as exc:
+    except (OSError, FileNotFoundError) as exc:
         item["status"] = "error"
         item["exit_code"] = None
         item["output"] = str(exc)
@@ -326,9 +421,11 @@ def run_one(item: dict[str, Any], root: Path, timeout: int) -> None:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=".", help="repository root (default: .)")
-    parser.add_argument("--run-safe", action="store_true", help="run safe and info commands")
+    parser.add_argument("--run-safe", action="store_true", help="run only known safe commands (never info/test/dangerous)")
+    parser.add_argument("--run-info", action="store_true", help="also run read-only info commands (may read files; review first)")
     parser.add_argument("--run-tests", action="store_true", help="also run test commands")
     parser.add_argument("--run", help="comma-separated categories to run, e.g. safe,info,test")
+    parser.add_argument("--allow-dangerous", action="store_true", help="required to explicitly run the dangerous category")
     parser.add_argument("--timeout", type=int, default=20, help="seconds per command (default: 20)")
     parser.add_argument("--json", action="store_true", help="emit JSON")
     parser.add_argument("--quiet", action="store_true", help="only show failures")
@@ -345,21 +442,27 @@ def main(argv: list[str] | None = None) -> int:
 
     categories: set[str] = set()
     if args.run_safe:
-        categories.update({"safe", "info"})
+        categories.add("safe")
+    if args.run_info:
+        categories.add("info")
     if args.run_tests:
         categories.add("test")
     if args.run:
         categories.update(part.strip() for part in args.run.split(",") if part.strip())
+    if "dangerous" in categories and not args.allow_dangerous:
+        print("error: refusing dangerous category without --allow-dangerous", file=sys.stderr)
+        return 2
 
+    config = repo_scope.load_agent_docs_config(root)
     items: list[dict[str, Any]] = []
-    for path in collect_markdown(root):
+    for path in collect_markdown(root, config):
         items.extend(extract(path, root))
         if len(items) >= args.max_commands:
             break
     items = items[: args.max_commands]
 
     for item in items:
-        category, reason = classify(item)
+        category, reason = classify(item, root)
         item["category"] = category
         item["reason"] = reason
 
@@ -370,6 +473,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.json:
         print(json.dumps({
+            "schema": "agent-context-smoke/v1",
             "root": str(root),
             "commands": items,
             "summary": {
@@ -398,7 +502,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.quiet and item.get("status") not in {"fail", "timeout", "error"}:
                 continue
             location = f"{item['file']}:{item['line']}"
-            print(f"{index:>3}. [{item['category']}] {location} (cwd: {item['cwd']})")
+            shell = f", {item['shell']}" if item.get("shell") else ""
+            print(f"{index:>3}. [{item['category']}] {location} (cwd: {item['cwd']}{shell})")
             print(f"     {item['command']}")
             print(f"     {item['reason']}")
             if "status" in item:
@@ -412,7 +517,7 @@ def main(argv: list[str] | None = None) -> int:
             print("")
 
     if not categories and not args.json:
-        print("No commands were executed. Use --run-safe or --run safe,info,test.")
+        print("No commands were executed. Use --run-safe (safe only), --run-info, or --run <categories>.")
 
     failed = any(item.get("status") in {"fail", "timeout", "error"} for item in items)
     return 1 if failed else 0

@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-23
+
+### Added
+
+- Shared `scripts/agent_context/repo_scope.py` for directory exclusions,
+  hidden-dir policy, `.agent-docs.json` loading, and automatic git-worktree
+  exclusion across scanner, checker, and smoke tool.
+- Checker rules with stable IDs (`DOC-*`), per-path `required_sections_by_path`,
+  same-file anchor checking, GitHub duplicate-heading suffixes (`-1`, `-2`),
+  `path:line` evidence checks, and documented `npm run`/Python-script manifest
+  checks.
+- Checker config options `check_evidence`, `check_commands`,
+  `required_sections_by_path`, and `auto_exclude_worktrees`.
+- Smoke results schema `agent-context-smoke/v1`, fence shell tracking
+  (`bash`/`powershell`/`cmd`), and explicit `--run-info` / `--allow-dangerous`
+  gates.
+- Lite path in `SKILL.md`; precedence rule "Code wins" and `Open questions`
+  section in templates; stale-instruction anti-pattern.
+- 16 new tests, including security regressions for CWD escape, `--help` script
+  classification, and `.env` reads.
+
+### Changed
+
+- `smoke_commands.py` executes nothing by default. `--run-safe` runs only known
+  read-only flags and no longer includes `info`. Execution uses an explicit
+  argv/shell adapter instead of `shell=True`.
+- Working directories are confined to the repository root; `cd ..` and symlink
+  escapes are skipped.
+- Arbitrary scripts with `--help`/`--list` are no longer classified `safe`.
+- Obvious secret reads (`cat .env`, keys/tokens) are skipped and never auto-run.
+- Scanner recognises skill-only repositories as not S3, reports actual worktree
+  paths, and excludes registered worktrees from units/docs.
+- Checker checks `CLAUDE.md` content as well as `AGENTS.md`.
+- `SKILL.md` shortened; state-specific procedures moved to references.
+
 ## [1.1.1] - 2026-11-26
 
 ### Changed

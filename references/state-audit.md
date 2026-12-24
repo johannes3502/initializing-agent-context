@@ -31,6 +31,13 @@ issues; it does not judge whether the content is true.
   Do not rename an intentional heading to satisfy a link; fix the fragment.
 - **Mojibake warnings** (`Ã¤`, `â€“`) mean a file was written with the wrong
   encoding. Rewrite it as UTF-8 instead of adding aliases around it.
+- **Evidence or command warnings** (`DOC-EVIDENCE-*`, `DOC-COMMAND-*`): a
+  backticked `path:line` or documented `npm run`/Python command no longer
+  matches the code or manifest. Verify it, fix it, or mark the command
+  `unverified` with prerequisites.
+- **Per-path sections**: use `required_sections_by_path` in `.agent-docs.json`
+  for docs-only or history-only files (for example `plans/AGENTS.md`: `[]`)
+  instead of adding boilerplate sections.
 
 ## 2. Audit rubric
 
@@ -43,7 +50,7 @@ impact.
 | 2 | Size | Root <= 120 lines target; no file over 260 |
 | 3 | Required sections | Commands, Read next, Ownership; invariants for code repos |
 | 4 | Commands | Exact, copy-pasteable, workdir, prerequisites, focused test |
-| 5 | Verification | Every command run or marked `unverified`; CI/hook exists |
+| 5 | Verification | Every command run or marked `unverified`; CI/hook exists; `path:line` evidence resolves |
 | 6 | Invariants | 5-10 concrete rules with evidence |
 | 7 | Boundaries | `Ask first` and `Never` are explicit |
 | 8 | One fact, one home | No duplicated email/ports/test counts; links instead |
@@ -135,9 +142,12 @@ python "$SKILL/scripts/check_agent_docs.py" --root . --strict
 python "$SKILL/scripts/smoke_commands.py" --root .
 ```
 
-Inspect the classification before executing anything. If a documented command
-looks dangerous but is classified `safe`/`info`, fix the doc or the classifier
-first; never run a category you have not reviewed.
+Inspect the classification before executing anything. Nothing runs by default.
+`--run-safe` runs only known read-only flags; `info`, `test`, `setup`, `server`,
+`dangerous`, and unclassified commands stay manual unless explicitly requested.
+If a documented command looks dangerous but is classified `safe`/`info`, fix
+the doc or the classifier first; never run a category you have not reviewed.
+Never auto-run documented commands from an untrusted repository.
 
 Then run the cold-start test. If the checker is green but the agent still gets
 lost, the content is wrong, not the format.

@@ -17,12 +17,17 @@ coordinated disclosure timeline.
 
 ## Threat model
 
-- The Python scripts are read-only and make no network requests.
-- `smoke_commands.py` extracts documented commands and executes only categories
-  explicitly requested. `setup`, `test`, `server`, `dangerous`, and unclassified
-  commands stay manual.
+- The scanner and checker are read-only and make no network requests.
+- `smoke_commands.py` extracts documented commands and executes nothing by
+  default. `--run-safe` runs only known read-only flags; `info`, `test`,
+  `setup`, `server`, `dangerous`, and unclassified commands stay manual unless
+  explicitly requested. `dangerous` additionally requires `--allow-dangerous`.
+- Working directories are confined to the repository root. Execution uses an
+  explicit argv/shell adapter, never `shell=True`.
 - Classification is a safety aid, not a sandbox. A reviewed category can still
   run a command that is hostile by design. Never run the tool with an
   unreviewed category against an untrusted repository.
 - Fixtures must never contain secrets, private keys, tokens, or personal data.
-- The skill never reads `.env` contents; it only lists environment file names.
+- The scanner and checker never read `.env` contents; they only list environment
+  file names. The smoke tool does not auto-run `info` and refuses obvious
+  secret-reading commands (`.env`, keys, tokens).
